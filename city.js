@@ -1,0 +1,67 @@
+// Metrópolis: isla con rascacielos, ríos, puentes y parque. Genera relieve, edificios y colisiones.
+const City=(()=>{const BX=230,BZ=300,X0=-40,Z0=-34,NX=80,NZ=68;let grid=null,top=null,inst=null,HC=null,beacons=[],ROAD=null,BLK=null,info={},models=[],extra=new Map(),VR=null;
+ // Arquitectura modelada: modelo, columna, fila, giro (0 o 2). La vía elevada cruza la isla por la fila VJ.
+ const VJ=4,SITE=[['esc1',-2,5,0],['esc1',0,-1,2],['esc2',2,7,0],['esc2',-3,0,0],['cor1',1,1,0],['cor1',-3,-2,0],['cor2',0,8,0],['cor2',-4,3,2],['pue1',-1,3,0],['pue2',3,5,0],['dec',2,4,0],['dec',6,2,2],['ver',-1,6,0],['ver',3,8,2],['ver',-5,1,0],['got',-6,7,0],['got',4,10,2],
+  ['pat',-7,9,0],['pat',-5,5,0],['pat',4,2,0],['pat',-2,10,0],['man1',-7,5,0],['man1',-6,5,2],['man1',-7,6,2],['man1',-6,6,0],['man1',-5,6,0],['man1',-7,7,0],['man1',-5,7,2],['man1',-7,8,0],['man1',-6,8,2],['man1',-5,8,0],['man1',-6,9,0],['man1',-5,9,2],['man1',5,10,0],['man1',4,9,0],['agu1',-7,10,0],['agu2',-6,10,0],['agu1',-5,10,2],['agu2',-6,11,2],['agu1',-5,11,0],['agu2',-4,11,0],['agu1',5,8,0],['agu2',5,9,2]];
+ // Calles: cada cruce es una loseta (bits N1 E2 S4 O8) y sus bocas deben coincidir con las del vecino.
+ const RT=[15,7,13,11,14,5,10,3,6,12,9],RW=[46,11,11,6,6,9,4,1,1,1,1];
+ function streets(){const n=RT.length,al=[0,1,2,3].map(d=>RT.map(t=>{const o=1<<d,p=1<<((d+2)%4);let m=0;for(let u=0;u<n;u++)if(!!(t&o)==!!(RT[u]&p))m|=1<<u;return m}));
+  const r=wfc(NX+1,NZ+1,RW,al,777001);ROAD=r?r.cells.map(t=>RT[t]):new Array((NX+1)*(NZ+1)).fill(15);
+  // Manzanas: 0 edificios, 1 plaza, 2 jardín, 3 canchas, 4 supermanzana. Los espacios abiertos nunca se tocan.
+  const ok=[31,17,17,17,15],b=wfc(NX,NZ,[70,5,6,3,14],[ok,ok,ok,ok],52361);BLK=b?b.cells:new Array(NX*NZ).fill(0);info={calles:r&&r.tries,manzanas:b&&b.tries}}
+ const node=(i,j)=>{const a=i-X0,b=j-Z0;return a<0||b<0||a>NX||b>NZ?15:ROAD[b*(NX+1)+a]};
+ const vRoad=(i,j)=>!!(node(i,j)&4),hRoad=(i,j)=>!!(node(i,j)&2),blk=(i,j)=>{const a=i-X0,b=j-Z0;return a<0||b<0||a>=NX||b>=NZ?0:BLK[b*NX+a]};
+ const plan=()=>{const o=new Uint8Array((NX+1)*(NZ+1)*4);for(let j=0;j<=NZ;j++)for(let i=0;i<=NX;i++){const k=(j*(NX+1)+i)*4;o[k]=vRoad(i+X0,j+Z0)?255:0;o[k+1]=hRoad(i+X0,j+Z0)?255:0;o[k+2]=blk(i+X0,j+Z0)*50;o[k+3]=255}return[o,NX+1,NZ+1]};
+ const inPark=(i,j)=>i>=-3&&i<=2&&j>=-14&&j<=-4,h2=(a,b)=>{let h=Math.imul(a+7919,374761393)^Math.imul(b+104729,668265263);h=Math.imul(h^h>>>13,1274126177);return((h^h>>>16)>>>0)/4294967296};
+ // árboles cercanos a la cámara: x,y,z,tamaño
+ function trees(cx,cz,rad,max,out){let n=0;const put=(x,z,s,y=8.3)=>{const d=Math.hypot(x-cx,z-cz);if(d>rad||n>=max)return;out[n*4]=x;out[n*4+1]=y;out[n*4+2]=z;out[n*4+3]=s*Math.min(1,(rad-d)/160);n++};
+  const ci=Math.floor(cx/BX),cj=Math.floor(cz/BZ),q=[];const ri=Math.ceil(rad/BX),rj=Math.ceil(rad/BZ);for(let i=ci-ri;i<=ci+ri;i++)for(let j=cj-rj;j<=cj+rj;j++)q.push([Math.hypot((i+.5)*BX-cx,(j+.5)*BZ-cz),i,j]);q.sort((a,b)=>a[0]-b[0]);
+  for(const[D,i,j]of q){if(D>rad+190||n>=max)break;const x=i*BX,z=j*BZ;if(Math.abs(x)>8600||Math.abs(z)>9200||land(x+115,z+150)<60)continue;const ex=extra.get(i*1000+j);if(ex)for(const e of ex)put(e[0],e[2],e[3],e[1]);
+   if(inPark(i,j)){for(let k=0;k<74;k++){const a=x+h2(i*97+k,j)*BX,b=z+h2(i,j*89+k)*BZ;const l=Math.hypot((a-60)/370,(b+2500)/570);if(l>1&&h2(Math.floor(a/85),Math.floor(b/85))>.33&&Math.abs(a)<650)put(a,b,.9+h2(k,i+j)*.7)}continue}
+   const t=blk(i,j);if(t==1||t==2)for(let k=0;k<(t==2?46:20);k++){const a=x+34+h2(i*31+k,j+5)*162,b=z+26+h2(i+3,j*37+k)*248;if(Math.hypot(a-x-115,b-z-150)>38)put(a,b,.75+h2(k,j)*.5)}
+   if(!isl(x+115,z+150)&&D>800)continue;
+   for(let k=1;k<11;k++){const b=z+k*27;if(k<10&&h2(i*13+k,j)>.3)put(x+23.2,b,.55+h2(k,i)*.25);if(k<10&&h2(i*17+k,j+1)>.3)put(x+BX-23.2,b,.55+h2(k,j)*.25);if(!vRoad(i,j)&&k<10)for(const s of[-13,0,13])if(h2(i*5+k,j*7+s)>.35)put(x+s,b+s*.5,.8+h2(k,s)*.4)}
+   if(!hRoad(i,j))for(let k=1;k<6;k++)if(h2(i+k,j*3)>.5)put(x+20+k*32,z+(k%2?14.5:-14.5),.6)}return n}
+
+ const g=x=>Math.exp(-x*x);
+ const w=z=>z>3000?1900-1350*sst(3000,6500,z):z<-4500?1900-900*sst(-4500,-7600,z):1900;
+ const land=(x,z)=>{const isl=Math.min(w(z)-Math.abs(x+120*Math.sin(z/2100)),(6700-z)*.9,z+8200);const west=-x-3350-260*Math.sin(z/2500)-Math.max(0,z-6500)*.35;const east=x-3050-280*Math.sin(z/2900+1.2)-Math.max(0,z-5600)*.5;return Math.max(isl,west,east)};
+ const isl=(x,z)=>Math.abs(x)<2300&&z<6900&&z>-8300;
+ function terrain(){const H=HC=new Float32Array(TN*TN),o=new Float32Array(TN*TN*4),c=TW/TN;for(let j=0;j<TN;j++)for(let i=0;i<TN;i++){let x=(i+.5)*c,z=(j+.5)*c;if(x>TW/2)x-=TW;if(z>TW/2)z-=TW;const d=land(x,z);let h=d>0?Math.min(9,1+d*.07):Math.max(-60,d*.16);const f=Math.max(0,Math.abs(x)-9500);if(f>0)h+=Math.min(1,f/3500)*sst(16000,14200,Math.abs(x))*(150+110*Math.sin(x/900+z/1700)+90*Math.sin(z/1100-x/2300));H[j*TN+i]=h}
+  const s=2*c,at=(x,y)=>H[((y+TN)%TN)*TN+((x+TN)%TN)];for(let y=0;y<TN;y++)for(let x=0;x<TN;x++){const k=(y*TN+x)*4;o[k]=at(x,y);o[k+1]=o[k]>0?-(at(x+1,y)-at(x-1,y))/s*.6:0;o[k+2]=o[k]>0?-(at(x,y+1)-at(x,y-1))/s*.6:0;o[k+3]=0}return o}
+ function build(){let mute=false,sd=20261;const r=()=>(sd=(sd*48271)%2147483647)/2147483647;const D=[];streets();VR=ROAD.slice();const mine=new Set(),okS=(i,j)=>{const x=(i+.5)*BX,z=(j+.5)*BZ;return Math.min(land(x-90,z-120),land(x+90,z-120),land(x-90,z+120),land(x+90,z+120))>=115};models=[];extra=new Map();const S0=SITE.slice();{const tk=new Set(S0.map(s=>s[1]*1000+s[2]));for(let i=-34;i<34;i++)for(let j=-26;j<26;j++){const x=(i+.5)*BX,z=(j+.5)*BZ;if(Math.abs(x)<2400||Math.abs(x)>7600||!okS(i,j)||tk.has(i*1000+j))continue;const q=h2(i+901,j+77);if(q<.10)S0.push([q<.05?'agu1':'agu2',i,j,q*1000%2<1?0:2]);else if(q<.14)S0.push(['man1',i,j,0]);else if(q<.155)S0.push(['pat',i,j,0]);else if(q<.165)S0.push(['ver',i,j,0])}}
+  const bit=(i,j,v)=>{const a=i-X0,b=j-Z0;if(a>=0&&b>=0&&a<=NX&&b<=NZ)ROAD[b*(NX+1)+a]|=v};for(const s of S0){const[k,i,j]=s;if(!okS(i,j))continue;const w=k.startsWith('pue')?2:1;for(let q=0;q<w;q++){mine.add((i+q)*1000+j);bit(i+q,j,6);bit(i+q,j+1,2);bit(i+q+1,j,4)}s.ok=1}for(let a=0;a<=NX;a++)ROAD[(VJ-Z0)*(NX+1)+a]&=~2;const hR0=(i,j)=>!!(VR[(j-Z0)*(NX+1)+i-X0]&2);
+  grid=new Map();top=new Float32Array(NX*NZ);beacons=[];
+  // caja: centro, medias medidas, base, altura, estilo, punta, pendiente
+  const add=(x,z,hx,hz,y0,y1,st,seed=r(),tp=1,sl=0,col=true)=>{if(mute)return;D.push(x,z,hx,hz,y0,y1,seed,st,tp,sl,0,0);if(!col)return;solid(x,z,hx,hz,y0,y1,tp)};const solid=(x,z,hx,hz,y0,y1,tp)=>{const b=[x-hx,x+hx,y0,y1,z-hz,z+hz,tp];for(let i=Math.floor((x-hx)/BX);i<=Math.floor((x+hx)/BX);i++)for(let j=Math.floor((z-hz)/BZ);j<=Math.floor((z+hz)/BZ);j++){const k=i*1000+j;let a=grid.get(k);if(!a)grid.set(k,a=[]);a.push(b);const q=(j-Z0)*NX+i-X0;if(i>=X0&&i<X0+NX&&j>=Z0&&j<Z0+NZ)top[q]=Math.max(top[q],y1)}};
+  // azotea verde sobre un edificio común: marca la última losa y siembra árboles
+  const verdeEn=(x,z,hx,hz,h)=>{for(let k=D.length-12;k>=0&&k>D.length-60;k-=12)if(D[k]==x&&D[k+1]==z&&D[k+5]==h){D[k+10]=1;for(let q=0;q<7;q++){const a=(h2(q,Math.round(x))-.5)*1.5*hx,b=(h2(q+9,Math.round(z))-.5)*1.5*hz;if(Math.min(Math.abs(a),Math.abs(b))>3)addT(x+a,h+.1,z+b,.38+h2(q,3)*.3)}return}};const addT=(x,y,z,s)=>{const k=Math.floor(x/BX)*1000+Math.floor(z/BZ);let a=extra.get(k);if(!a)extra.set(k,a=[]);a.push([x,y,z,s])};
+  const tower=(x,z,hx,hz,h,st)=>{const s=r();if(st==2&&h>90){add(x,z,hx,hz,-6,h*.42,2,s);add(x,z,hx*.78,hz*.78,h*.42,h*.74,2,s);add(x,z,hx*.55,hz*.55,h*.74,h*.94,2,s);add(x,z,hx*.36,hz*.36,h*.94,h,2,s);if(h>210)add(x,z,hx*.3,hz*.3,h,h*1.2,5,s,.04)}
+   else if(st==1&&h>120&&r()<.4){add(x,z,hx,hz,-6,h*.6,1,s);add(x,z,hx*.8,hz*.92,h*.6,h,1,s)}else{add(x,z,hx,hz,-6,h,st,s);if(h>60)add(x+(r()-.5)*hx*.5,z+(r()-.5)*hz*.5,hx*.4,hz*.34,h,h+5+r()*6,0,s);else if(isl(x,z)&&r()<.6){const a=x+(r()-.5)*hx,b=z+(r()-.5)*hz;if(r()<.4){add(a,b,1.9,1.9,h+2.6,h+7,7,s);add(a,b,1.9,1.9,h+7,h+8.6,7,s,.1);add(a,b,1.2,1.2,h,h+2.6,4,s)}else add(a,b,3.4,2.4,h,h+3,4,s)}}if(!mute&&st!=1&&st<3&&h>20&&h<75&&isl(x,z)&&hx>14&&hz>14&&h2(Math.round(x*3),Math.round(z*3))<.22)verdeEn(x,z,hx,hz,h);if(!mute&&h>250)beacons.push([x,(st==2&&h>210?h*1.2:h+8)+3,z])};
+  // torres emblema (diseños propios)
+  const L=[[-345,1650,46,44,415,2],[345,450,30,30,455,1],[-575,-450,26,28,430,1],[115,2550,40,40,330,1],[575,2250,42,40,350,2],[-805,1050,44,44,300,1],[115,-150,34,34,385,2]],used=new Set();
+  mute=true;for(const[x,z,a,b,h,s]of L){const i=Math.floor(x/BX),j=Math.floor(z/BZ);used.add(i*1000+j);tower((i+.5)*BX,(j+.5)*BZ,a,b,h,s);const cx=(i+.5)*BX,cz=(j+.5)*BZ;add(cx,cz,70,95,-6,22,2)}mute=false;
+  {const x=-575,z=5250;used.add(Math.floor(x/BX)*1000+Math.floor(z/BZ));add(x,z,50,50,-6,60,1,.5);add(x,z,48,48,60,440,1,.5,.62);add(x,z,5,5,440,540,5,.5,.1);beacons.push([x,543,z])}
+  for(let i=X0;i<X0+NX;i++)for(let j=Z0;j<Z0+NZ;j++){const x=(i+.5)*BX,z=(j+.5)*BZ;mute=mine.has(i*1000+j);if(used.has(i*1000+j)||Math.abs(x)>8600||Math.abs(z)>9300)continue;const e=Math.min(land(x-90,z-120),land(x+90,z-120),land(x-90,z+120),land(x+90,z+120));if(e<25){if(land(x,z)>-60)BLK[(j-Z0)*NX+i-X0]=2;continue}const I=isl(x,z);if(inPark(i,j))continue;const bt=blk(i,j);if(bt>0&&bt<4){if(bt==1){add(x,z,7,7,-6,10.5,4,.5);add(x,z,1.6,1.6,10.5,34,5,.4,.15)}continue}
+   // calle colapsada sin paso: un edificio cruza y une las dos manzanas
+   if(!hR0(i,j)&&!inPark(i,j-1)&&(blk(i,j-1)==0||blk(i,j-1)==4)&&land(x,z-150)>60&&!used.has(i*1000+j-1)){const m0=mute;mute=j==VJ||hRoad(i,j);tower(x+(r()-.5)*40,j*BZ,38+r()*22,13,16+r()*(I?46:16),r()<.3?2:0);mute=m0}
+   if(bt==4&&I){const d=g((z-1300)/1500)*g(x/1500),h=26+r()*28+d*90,s=r();for(const k of[-1,1]){tower(x+k*70,z,17,126,h,s<.5?0:2);if(r()<.8)tower(x,z+k*112,50,16,h*.7,0)}if(r()<.5)tower(x,z,24,30,h*1.5+20,1);continue}
+   if(I){const d=Math.max(g((z-1300)/1500)*g(x/1500),g((z-5100)/900)*.92*g(x/900));const nx=2,nz=d>.6?2:3,lx=178/nx,lz=266/nz;for(let a=0;a<nx;a++)for(let b=0;b<nz;b++){if(r()<.05)continue;const cx=x-89+lx*(a+.5),cz=z-133+lz*(b+.5);const h=18+r()*36+d*(25+Math.pow(r(),2.3)*265)+(r()<.06?50*r():0);const q=r(),st=h>75?(q<.46?1:q<.78?2:0):q<.12?1:0;tower(cx+(r()-.5)*4,cz+(r()-.5)*4,lx*(.36+r()*.1),lz*(.36+r()*.1),h,st)}}
+   else{const ws=x<0?g((x+3900)/700)*g((z-3600)/1500):g((x-3700)/700)*(g((z-1600)/900)+g((z-4900)/900)*.8);if(r()<.10+Math.min(.45,Math.max(0,Math.abs(x)-4500)/9000))continue;const n=ws>.4?2:2;for(let b=0;b<n;b++){const hz=48+r()*14,cz=z+(b?66:-66);const h=9+r()*15+(ws>.25?Math.pow(r(),1.6)*170*ws:0)+(r()<.02?60*r():0);if(r()<.5)tower(x,cz,70+r()*16,hz,h,h>70&&r()<.7?1:0);else{tower(x-46,cz,34+r()*7,hz,h,h>70?1:0);tower(x+46,cz,34+r()*7,hz,9+r()*22,0)}}}}
+  // puentes colgantes
+  const bridge=(xa,xb,z,H)=>{const y=52,m=(xa+xb)/2,S=(xb-xa)/2;add(m,z,S+260,15,y-4,y+1.5,4,.3);for(const s of[-1,1]){add(s*0+(s<0?xa-180:xb+180),z,24,18,-30,y-4,4,.4);const tx=m+s*S*.56;for(const k of[-1,1])add(tx,z+k*14,6,4.5,-50,H,4,.6);add(tx,z,5,14,H-16,H-4,4,.6);add(tx,z,5,14,y+26,y+34,4,.6)}
+   const T=S*.56,N=22;const cy=x=>{const u=Math.abs(x-m);return u<T?y+9+(H-y-9)*(u/T)**2:H-(H-y)*(u-T)/(S+200-T)};for(const k of[-1,1])for(let i=0;i<N*2;i++){const a=xa-200+(xb-xa+400)*i/(N*2),b=xa-200+(xb-xa+400)*(i+1)/(N*2),c=(a+b)/2,q=(cy(b)-cy(a))/2;add(c,z+k*14,(b-a)/2+.6,.9,(cy(a)+cy(b))/2-.9,(cy(a)+cy(b))/2+.9,6,.2,1,q,false);add(c,z+k*14,.28,.28,y,(cy(a)+cy(b))/2,4,.2,1,0,false)}};
+  bridge(1500,3150,3750,160);bridge(1650,3350,-600,150);bridge(-3500,-1700,-5700,190);
+  mute=false;
+  // colocar modelos: malla, colisiones giradas, árboles y luces de balizaje
+  const place=(k,x,y,z,r)=>{models.push([k,x,y,z,r]);const m=Arch.info(k),s=r==2?-1:1;for(const[a,b,hx,hz,y0,y1,tp]of m.C)solid(x+a*s,z+b*s,hx,hz,y+y0,y+y1,tp);for(const[a,t,b,c]of m.T)addT(x+a*s,y+t,z+b*s,c);if(m.top>150)beacons.push([x+(k.startsWith('pue')?-70*s:0),y+m.top+3,z])};
+  for(const s of S0)if(s.ok){const[k,i,j,r]=s,w=k.startsWith('pue')?2:1;for(let q=0;q<w;q++)BLK[(j-Z0)*NX+i+q-X0]=5;place(k,(i+w/2)*BX,9,(j+.5)*BZ,r)}
+  for(let n=-141;n<=141;n++)place('arc',n*46,0,VJ*BZ,0);
+  inst=new Float32Array(D);return inst}
+ const hit=(p,r=0)=>{if(!grid||p[1]>560+r)return null;const x=p[0],y=p[1],z=p[2];for(let i=Math.floor((x-r)/BX);i<=Math.floor((x+r)/BX);i++)for(let j=Math.floor((z-r)/BZ);j<=Math.floor((z+r)/BZ);j++){const a=grid.get(i*1000+j);if(!a)continue;for(const b of a)if(y>b[2]-r&&y<b[3]+r){let k=0;if(b[6]<1){k=(1-b[6])*clamp((y-b[2])/(b[3]-b[2]),0,1)}const mx=(b[1]-b[0])*.5*k,mz=(b[5]-b[4])*.5*k;if(x>b[0]+mx-r&&x<b[1]-mx+r&&z>b[4]+mz-r&&z<b[5]-mz+r)return b}}return null};
+ const roof=(x,z)=>{if(!top)return 0;const i=Math.floor(x/BX)-X0,j=Math.floor(z/BZ)-Z0;let m=0;for(let a=-1;a<2;a++)for(let b=-1;b<2;b++){const p=i+a,q=j+b;if(p>=0&&p<NX&&q>=0&&q<NZ)m=Math.max(m,top[q*NX+p])}return m};
+ return{plan,trees,get info(){return info},terrain,build,hit,roof,get inst(){return inst},get models(){return models},SITE,BX,BZ,get H(){return HC},get beacons(){return beacons}}})();
+let MAP='montana';const MAPS={montana:{c:[4000,-3000],alt:4200},ciudad:{c:[0,900],alt:1500}};
+const cityOn=()=>MAP=='ciudad',bhit=(p,r)=>cityOn()?City.hit(p,r):null,surf=(x,z)=>cityOn()?Math.max(ground(x,z),City.roof(x,z)):ground(x,z);
+// línea de vista entre dos puntos
+function sees(a,b){if(!cityOn()||Math.min(a[1],b[1])>560)return true;const D=V.dist(a,b),n=Math.min(90,Math.ceil(D/28));for(let i=1;i<n;i++)if(City.hit(V.lerp(a,b,i/n),0))return false;return true}
